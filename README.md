@@ -1,144 +1,147 @@
-# Development Environment Repository
+# Linux Kernel Build Environment
 
 [![CI](https://github.com/idvoretskyi/dev/actions/workflows/ci.yml/badge.svg)](https://github.com/idvoretskyi/dev/actions/workflows/ci.yml)
 
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/idvoretskyi/dev)
 
-This repository provides a lean development container template for GitHub
-Codespaces and local VS Code Dev Containers.
+Dev container template dedicated to building the Linux kernel, for GitHub
+Codespaces and local VS Code Dev Containers. Nothing else is installed.
 
 ## Features
 
 - Ubuntu 26.04 (Resolute) base image
-- Single-image devcontainer build based on `.devcontainer/Dockerfile`
-- Core tooling for general development work:
-  - Python 3 with `venv` and `pip`
-  - Node.js LTS with `npm`
-  - GitHub CLI
-  - Claude Code CLI (authenticated session persisted across rebuilds)
-  - OpenCode TUI installed via `updateContentCommand` (cached by prebuilds)
-  - Bash shell with common utilities
-  - Build essentials (`gcc`, `make`, and related packages) via base image
-- VS Code extensions:
-  - Claude Code
-  - Python and Pylance
-  - GitHub Copilot and Copilot Chat
-  - YAML
+- Single-image devcontainer build from `.devcontainer/Dockerfile`
+- Kernel build toolchain (`Documentation/process/changes.rst` requirements):
+  - `build-essential` (gcc, binutils, make), `bc`, `bison`, `flex`
+  - `libssl-dev`, `libelf-dev`, `libncurses-dev` (menuconfig)
+  - `dwarves` / `pahole` for `CONFIG_DEBUG_INFO_BTF`
+  - `cpio`, `kmod`, `rsync`, `zstd`, `xz-utils`, `gzip`, `bzip2`
+  - `dpkg-dev` + `fakeroot` for `make bindeb-pkg`
+  - `clang`, `lld`, `llvm` for `make LLVM=1`
+  - `ccache` (10G, persisted in a named volume)
+  - `python3` for `scripts/` tooling
+- GitHub CLI (patch/PR workflow)
+- VS Code extensions: `clangd` and `cpptools` (IntelliSense engine disabled in
+  favour of clangd + `compile_commands.json`)
+- Editor defaults matching kernel style: tabs, width 8, 80-column ruler
 
-## Performance Optimizations
+## Quick start
 
-The devcontainer is tuned for fast Codespaces startup:
+```bash
+# Get a tree (shallow clone is enough to build)
+git clone --depth 1 \
+  https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git
+cd linux
 
-- Minimal feature set: only `common-utils`, `sshd`, `node`, `github-cli`, and
-  `claude-code` features are installed — Docker-in-Docker and git features are
-  omitted
-- `common-utils` configured with zsh and Oh My Zsh disabled
-- `curl`, `wget`, `jq`, and `git` sourced from the base image — not
-  re-installed in the Dockerfile
-- OpenCode TUI installed in `updateContentCommand` instead of
-  `postCreateCommand`, so it is cached during Codespaces prebuilds and not
-  re-run on every start
-- Claude Code authentication stored in a named volume
-  (`claude-code-config-${devcontainerId}`) so sign-in survives container
-  rebuilds
-- Small, targeted extension set
+# Seed a config
+make defconfig            # sane x86_64 default
+# or, to build only what your host currently loads:
+#   zcat /proc/config.gz > .config && make localmodconfig
 
-Approximate startup time: **~45–75 seconds** without prebuilds and
-**~10–25 seconds** with prebuilds enabled (actual times will vary by
-region, plan, and image cache state).
+make -j"$(nproc)"          # bzImage + modules
+make -j"$(nproc)" bindeb-pkg   # .deb packages instead
+```
+
+Editor indexing:
+
+```bash
+make -j"$(nproc)" compile_commands.json   # clangd picks this up
+```
+
+## Trimming a config
+
+`make localmodconfig` reads the loaded module list and disables everything
+else — the fastest way to cut build time from ~1 hour to a few minutes.
+`make localyesconfig` does the same but builds in rather than as modules
+(no initramfs needed). Both need an existing `.config` as a starting point.
+
+## Performance notes
+
+- Minimal feature set: only `common-utils` and `github-cli`. No Node, no
+  Docker-in-Docker, no language servers beyond clangd.
+- `ccache` is first on `PATH` (`/usr/lib/ccache`) and its cache lives in the
+  `kernel-ccache-${devcontainerId}` volume, so it survives rebuilds.
+- `curl`, `wget`, `jq`, `git` come from the base image and are not reinstalled.
+- Kernel builds are CPU- and I/O-bound: prefer a Codespaces machine with 8+
+  cores, and keep the tree on the container filesystem rather than a bind
+  mount on macOS/Windows hosts.
 
 ## Speeding Up Codespaces with Prebuilds
 
-Codespaces prebuilds cache the fully built container image, installed features,
-and `updateContentCommand` output on GitHub's infrastructure. This is the
-single biggest lever for fast cold-starts.
+Prebuilds cache the built image and installed features on GitHub's
+infrastructure — the largest lever on cold-start time.
 
-### How to enable
+1. Repository **Settings → Codespaces**
+2. **Set up prebuild configuration**
+3. Select `main` and one or more nearby regions
+4. Trigger: **On every push** (or "On configuration change")
+5. Save
 
-1. Navigate to the repository on GitHub.
-2. Go to **Settings → Codespaces**.
-3. Click **Set up prebuild configuration**.
-4. Select the `main` branch and choose one or more regions closest to your
-   team.
-5. Set the trigger to **"On every push"** (or "On configuration change" for
-   less frequent rebuilds).
-6. Save.
-
-The first prebuild takes roughly 3–5 minutes. After that, every new Codespace
-created from `main` will start in approximately **10–25 seconds**.
-
-> **Tip**: Prebuilds are available on GitHub Team and Enterprise plans, and are
-> free for public repositories up to a certain storage quota.
+> **Tip**: Prebuilds require GitHub Team/Enterprise, and are free for public
+> repositories up to a storage quota.
 
 ## Usage
 
 ### GitHub Codespaces
 
-1. Click "Code" button on the GitHub repository
-2. Select "Create codespace on main"
-3. Wait for the environment to build
-4. Run `claude` in the integrated terminal and follow the authentication prompt
+1. "Code" → "Create codespace on main"
+2. Wait for the build
+3. Clone a kernel tree and run `make defconfig && make -j"$(nproc)"`
 
 ### VS Code Local Dev Containers
 
 1. Clone this repository
 2. Open in VS Code
-3. Click "Reopen in Container" when prompted
-4. Run `claude` in the integrated terminal and follow the authentication prompt
+3. "Reopen in Container"
 
 ## Repository Structure
 
-- `.devcontainer/devcontainer.json`: main devcontainer definition, features,
-  VS Code extensions, and lifecycle commands
-- `.devcontainer/Dockerfile`: minimal image customization for Python packages
+- `.devcontainer/devcontainer.json`: devcontainer definition, features,
+  extensions, ccache volume, lifecycle commands
+- `.devcontainer/Dockerfile`: kernel build toolchain
 - `.github/workflows/ci.yml`: CI pipeline — Dockerfile linting, secret
-  scanning, image build (artifact-shared across jobs), devcontainer smoke
-  testing, Trivy vulnerability scanning (gates on CRITICAL), SBOM generation,
-  and scheduled daily security scans
+  scanning, image build (artifact-shared across jobs), devcontainer smoke test
+  that compiles a `tinyconfig` `vmlinux`, Trivy scanning (gates on CRITICAL),
+  SBOM generation, scheduled daily scans
 - `.github/dependabot.yml`: daily updates for GitHub Actions, Docker base
   images, and devcontainer features
-- `AGENTS.md`: guidance for AI agents and automated contributors working in
-  this repository
+- `AGENTS.md`: guidance for AI agents and automated contributors
 
 ## Using as a Template
 
 ### Method 1: GitHub Template
 
-Click "Use this template" button to create a new repository
+Click "Use this template".
 
 ### Method 2: Copy Configuration
 
 ```bash
-cp -r .devcontainer /path/to/your/project/
+cp -r .devcontainer /path/to/your/kernel/tree/
 ```
 
 ### Customization
 
-Edit `.devcontainer/devcontainer.json` to add features or tools:
+Add QEMU to boot-test the kernel you just built:
 
-```json
-{
-  "features": {
-    "ghcr.io/devcontainers/features/java:1": {
-      "version": "17"
-    }
-  }
-}
+```dockerfile
+RUN apt-get update && apt-get -y install --no-install-recommends \
+        qemu-system-x86 && rm -rf /var/lib/apt/lists/*
 ```
 
-To add Docker support when you need it:
+Cross-compiling (e.g. arm64):
 
-```json
-{
-  "features": {
-    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {}
-  }
-}
+```dockerfile
+RUN apt-get update && apt-get -y install --no-install-recommends \
+        gcc-aarch64-linux-gnu && rm -rf /var/lib/apt/lists/*
 ```
 
-If you add new features or packages, keep the CI smoke test in sync with any
-new tooling expectations you want validated during the container smoke test.
+```bash
+make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- defconfig
+```
+
+If you add tools, add them to the `for cmd in ...` loop in `ci.yml` so the
+smoke test stays in sync.
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+MIT — see [LICENSE](LICENSE).

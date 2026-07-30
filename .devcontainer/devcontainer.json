@@ -1,5 +1,5 @@
 {
-    "name": "Generic Development Environment",
+    "name": "Linux Kernel Build Environment",
     "build": {
         "dockerfile": "Dockerfile",
         "context": "."
@@ -14,41 +14,28 @@
             "username": "vscode",
             "upgradePackages": false
         },
-        "ghcr.io/devcontainers/features/sshd:1": {
-            "version": "latest"
-        },
-        "ghcr.io/devcontainers/features/node:1": {
-            "version": "lts",
-            "nodeGypDependencies": false,
-            "installYarnUsingApt": false
-        },
         "ghcr.io/devcontainers/features/github-cli:1": {
             "version": "latest"
-        },
-        "ghcr.io/anthropics/devcontainer-features/claude-code:1.0": {}
+        }
     },
     "mounts": [
-        "source=claude-code-config-${devcontainerId},target=/home/vscode/.claude,type=volume"
+        "source=kernel-ccache-${devcontainerId},target=/home/vscode/.cache/ccache,type=volume"
     ],
     "customizations": {
         "vscode": {
             "extensions": [
-                "anthropic.claude-code",
-                "github.copilot",
-                "github.copilot-chat",
-                "ms-python.python",
-                "ms-python.vscode-pylance",
-                "redhat.vscode-yaml"
+                "ms-vscode.cpptools",
+                "llvm-vs-code-extensions.vscode-clangd"
             ],
             "settings": {
-                "editor.formatOnSave": true,
-                "editor.rulers": [80, 120],
                 "files.trimTrailingWhitespace": true,
-                "editor.bracketPairColorization.enabled": true,
-                "editor.guides.bracketPairs": true
+                "editor.rulers": [80, 100],
+                "editor.insertSpaces": false,
+                "editor.tabSize": 8,
+                "C_Cpp.intelliSenseEngine": "disabled",
+                "clangd.arguments": ["--background-index"]
             }
         }
     },
-    "updateContentCommand": "npm install -g opencode-ai",
-    "postCreateCommand": "opencode --version && echo 'Development environment ready'"
+    "postCreateCommand": "sudo chown -R vscode /home/vscode/.cache/ccache && make --version | head -1 && gcc --version | head -1"
 }

@@ -87,7 +87,7 @@ jobs:
     runs-on: ubuntu-latest
     name: Test Devcontainer
     needs: build
-    timeout-minutes: 20
+    timeout-minutes: 40
     permissions:
       contents: read
     steps:
@@ -102,20 +102,33 @@ jobs:
           push: never
           runCmd: |
             set -eu
-            for cmd in python3 node npm gh opencode curl jq claude; do
+            for cmd in gcc clang ld.lld make bc bison flex openssl pahole \
+                       cpio depmod rsync zstd xz ccache pkg-config python3 \
+                       gh git curl jq; do
               if ! command -v "$cmd" >/dev/null 2>&1; then
                 echo "::error::$cmd is missing"
                 exit 1
               fi
             done
+            gcc --version | head -1
+            clang --version | head -1
+            make --version | head -1
+            pahole --version
+            ccache --version | head -1
             python3 --version
-            node --version
-            npm --version
             gh --version
-            opencode --version
-            curl --version | head -1
-            jq --version
-            claude --version
+            # Kernel headers must be resolvable for the toolchain checks the
+            # kernel build performs (libelf, openssl, ncurses).
+            for hdr in /usr/include/libelf.h /usr/include/openssl/bio.h; do
+              test -f "$hdr" || { echo "::error::missing $hdr"; exit 1; }
+            done
+            # Real build smoke test: tinyconfig vmlinux from mainline.
+            git clone --depth 1 --filter=blob:none \
+              https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git \
+              /tmp/linux
+            make -C /tmp/linux tinyconfig
+            make -C /tmp/linux -j"$(nproc)" vmlinux
+            test -f /tmp/linux/vmlinux
 
   scan:
     runs-on: ubuntu-latest

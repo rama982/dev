@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/devcontainers/base:3.0.5-ubuntu26.04
+FROM mcr.microsoft.com/devcontainers/base:dev-resolute
 
 # Toolchain for building the mainline Linux kernel:
 #   - build-essential/bc/bison/flex/libssl-dev/libelf-dev: documented

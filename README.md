@@ -21,6 +21,7 @@ Codespaces and local VS Code Dev Containers. Nothing else is installed.
   - `ccache` (10G, persisted in a named volume)
   - `python3` for `scripts/` tooling
 - GitHub CLI (patch/PR workflow)
+- Docker Engine and Docker Compose v2 (Docker-in-Docker)
 - VS Code extensions: `clangd` and `cpptools` (IntelliSense engine disabled in
   favour of clangd + `compile_commands.json`)
 - Editor defaults matching kernel style: tabs, width 8, 80-column ruler
@@ -57,8 +58,8 @@ else — the fastest way to cut build time from ~1 hour to a few minutes.
 
 ## Performance notes
 
-- Minimal feature set: only `common-utils` and `github-cli`. No Node, no
-  Docker-in-Docker, no language servers beyond clangd.
+- Minimal feature set: `common-utils`, `github-cli`, and `docker-in-docker`. No
+  Node and no language servers beyond clangd.
 - `ccache` is first on `PATH` (`/usr/lib/ccache`) and its cache lives in the
   `kernel-ccache-${devcontainerId}` volume, so it survives rebuilds.
 - `curl`, `wget`, `jq`, `git` come from the base image and are not reinstalled.

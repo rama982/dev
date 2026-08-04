@@ -37,7 +37,7 @@ updates:
           - "minor"
           - "patch"
 
-  # Monitor devcontainer features — daily, includes claude-code, node, github-cli, common-utils, sshd
+  # Monitor devcontainer features — daily, includes common-utils, github-cli, docker-in-docker
   - package-ecosystem: "devcontainers"
     directory: "/.devcontainer"
     schedule:

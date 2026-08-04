@@ -19,7 +19,8 @@
         },
         "ghcr.io/devcontainers/features/docker-in-docker:4": {
             "version": "latest",
-            "dockerDashComposeVersion": "v2"
+            "dockerDashComposeVersion": "v2",
+            "moby": false
         }
     },
     "mounts": [

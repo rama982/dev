@@ -19,7 +19,6 @@
         },
         "ghcr.io/devcontainers/features/docker-in-docker:4": {
             "version": "latest",
-            "dockerDashComposeVersion": "v2",
             "moby": false
         }
     },
@@ -42,5 +41,5 @@
             }
         }
     },
-    "postCreateCommand": "sudo chown -R vscode /home/vscode/.cache/ccache && make --version | head -1 && gcc --version | head -1"
+    "postCreateCommand": "sudo chown -R vscode /home/vscode/.cache/ccache && make --version | head -1 && gcc --version | head -1 && clang --version | head -1 && rustc --version && bindgen --version"
 }

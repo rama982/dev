@@ -32,7 +32,7 @@ jobs:
           persist-credentials: false
 
       - name: Lint Dockerfile
-        uses: hadolint/hadolint-action@2a66e89f53d0771bb131a7fa31f3136336094aa6 # v3.4.0
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
           dockerfile: .devcontainer/Dockerfile
 
@@ -53,20 +53,20 @@ jobs:
             "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${tarball}"
           echo "${GITLEAKS_SHA256}  ${tarball}" | sha256sum -c -
           tar -xzf "$tarball" gitleaks
-          ./gitleaks detect \
-            --source . \
+          ./gitleaks git \
             --redact \
             --no-banner \
             --exit-code 1 \
             --report-format sarif \
-            --report-path gitleaks.sarif
+            --report-path gitleaks.sarif \
+            .
 
       - name: Upload gitleaks SARIF
         if: >
           always() &&
           (github.event_name != 'pull_request' ||
            github.event.pull_request.head.repo.full_name == github.repository)
-        uses: github/codeql-action/upload-sarif@d1ba80a13dd99fba24a470575428917156a28b43 # v4.37.5
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: gitleaks.sarif
           category: security-analysis/gitleaks
@@ -77,7 +77,7 @@ jobs:
           docker save "dev-template:${{ github.sha }}" -o /tmp/dev-template.tar
 
       - name: Upload image artifact
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: docker-image-${{ github.sha }}
           path: /tmp/dev-template.tar
@@ -97,14 +97,16 @@ jobs:
           persist-credentials: false
 
       - name: Test devcontainer functionality
-        uses: devcontainers/ci@513af61f4de4f75d37e4438f184ba4358f0fc1ca # v0.3
+        uses: devcontainers/ci@513af61f4de4f75d37e4438f184ba4358f0fc1ca # v0.3.1900000450
         with:
           push: never
           runCmd: |
             set -eu
             for cmd in gcc clang ld.lld make bc bison flex openssl pahole \
-                       cpio depmod rsync zstd xz ccache pkg-config python3 \
-                       gh git curl jq docker; do
+                       cpio depmod rsync zstd xz lz4 ccache pkg-config python3 \
+                       gh git curl jq docker rustc rustdoc bindgen \
+                       llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-readelf \
+                       llvm-strip llvm-link; do
               if ! command -v "$cmd" >/dev/null 2>&1; then
                 echo "::error::$cmd is missing"
                 exit 1
@@ -116,6 +118,9 @@ jobs:
             pahole --version
             ccache --version | head -1
             python3 --version
+            rustc --version
+            rustdoc --version
+            bindgen --version
             gh --version
             docker --version
             docker compose version
@@ -125,13 +130,24 @@ jobs:
             for hdr in /usr/include/libelf.h /usr/include/openssl/bio.h; do
               test -f "$hdr" || { echo "::error::missing $hdr"; exit 1; }
             done
-            # Real build smoke test: tinyconfig vmlinux from mainline.
+            # Rust builds cross-compile core from the rust-src library tree.
+            test -f "${RUST_LIB_SRC:-}/core/src/lib.rs" || {
+              echo "::error::missing Rust core sources at ${RUST_LIB_SRC:-<unset RUST_LIB_SRC>}"
+              exit 1
+            }
+            # Real build smoke tests: tinyconfig vmlinux from mainline with GCC
+            # and with LLVM=1, plus Rust toolchain validation.
             git clone --depth 1 --filter=blob:none \
               https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git \
               /tmp/linux
-            make -C /tmp/linux tinyconfig
-            make -C /tmp/linux -j"$(nproc)" vmlinux
-            test -f /tmp/linux/vmlinux
+            mkdir -p /tmp/build-gcc /tmp/build-llvm
+            make -C /tmp/linux O=/tmp/build-gcc tinyconfig
+            make -C /tmp/linux O=/tmp/build-gcc -j"$(nproc)" vmlinux
+            test -f /tmp/build-gcc/vmlinux
+            make -C /tmp/linux LLVM=1 rustavailable
+            make -C /tmp/linux O=/tmp/build-llvm LLVM=1 tinyconfig
+            make -C /tmp/linux O=/tmp/build-llvm LLVM=1 -j"$(nproc)" vmlinux
+            test -f /tmp/build-llvm/vmlinux
 
   scan:
     runs-on: ubuntu-latest
@@ -148,7 +164,7 @@ jobs:
           persist-credentials: false
 
       - name: Download image artifact
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: docker-image-${{ github.sha }}
           path: /tmp
@@ -175,22 +191,24 @@ jobs:
           always() &&
           (github.event_name != 'pull_request' ||
            github.event.pull_request.head.repo.full_name == github.repository)
-        uses: github/codeql-action/upload-sarif@d1ba80a13dd99fba24a470575428917156a28b43 # v4.37.5
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: 'trivy-results.sarif'
           category: 'security-analysis/trivy-image'
 
       - name: Generate SBOM
         if: always()
-        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: 'dev-template:${{ github.sha }}'
           format: 'spdx-json'
           output-file: 'sbom.spdx.json'
+          upload-artifact: false
+          upload-release-assets: false
 
       - name: Upload SBOM as artifact
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-${{ github.sha }}
           path: sbom.spdx.json
@@ -216,7 +234,7 @@ jobs:
           always() &&
           (github.event_name != 'pull_request' ||
            github.event.pull_request.head.repo.full_name == github.repository)
-        uses: github/codeql-action/upload-sarif@d1ba80a13dd99fba24a470575428917156a28b43 # v4.37.5
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: 'trivy-fs-results.sarif'
           category: 'security-analysis/trivy-filesystem'
